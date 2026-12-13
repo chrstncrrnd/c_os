@@ -1,5 +1,4 @@
 #include "syscall.h"
-#include "paging.h"
 #include "proc.h"
 #include "utils.h"
 #include <stdint.h>
@@ -15,7 +14,9 @@ uint64_t sys_yield() {
 }
 
 uint64_t sys_exit() {
-  unmap_page((uint64_t *)current_proc->page_table_root, 0);
+  printf("Exit called, PID = %d!\n", current_proc->pid);
+  cleanup_proc_mem(current_proc);
+  yield();
   return 0;
 }
 

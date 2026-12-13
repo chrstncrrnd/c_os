@@ -25,17 +25,17 @@ int create_process(void) {
   proc->pid = i;
   proc->page_table_root = u_init_pagetable();
   // allocate for stack
-
   // TODO: change this to take a variable number of pages
   proc->kernel_stack_base = (uint64_t *)(alloc_zeroed_page() + PAGE_SIZE);
+
   // map trampoline page
   map_page((uint64_t *)proc->page_table_root, TRAMPOLINE, (paddr_t)__trampoline,
-           PTE_R | PTE_X);
-
+           PTE_R | PTE_X, 0x0);
   // allocate trap frame page (only supervisor can read and write from this),
   // it needs to be mapped for the user (since we read/write to it in supervisor
   // mode under the user pagetable)
-  alloc_pages((uint64_t *)proc->page_table_root, TRAP_FRAME, 1, PTE_R | PTE_W);
+  alloc_pages((uint64_t *)proc->page_table_root, TRAP_FRAME, 1, PTE_R | PTE_W,
+              PTE_RSW_USER_OWNED);
   // since we have an identity map over all physical memory, we can access this
   // process' trap frame via its physical address
   proc->trapframe =
@@ -47,6 +47,7 @@ int create_process(void) {
   proc->context.sp =
       (uint64_t)proc->kernel_stack_base; // top of the kernel stack
 
+  // allocate user stack
   u_alloc_pages((uint64_t *)proc->page_table_root, U_STACK_TOP - U_STACK_SIZE,
                 U_STACK_PAGES, PTE_R | PTE_W);
 
@@ -55,8 +56,10 @@ int create_process(void) {
   return proc->pid;
 }
 
-void cleanup_mem(struct proc *proc) {
+void cleanup_proc_mem(struct proc *proc) {
   unmap_page((uint64_t *)proc->page_table_root, TRAMPOLINE);
+  unmap_page((uint64_t *)proc->page_table_root, TRAP_FRAME);
+  u_free_pagetable((uint64_t *)proc->page_table_root);
 }
 
 void init_pcb(void) {

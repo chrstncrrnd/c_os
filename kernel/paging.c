@@ -32,6 +32,10 @@ inline uint64_t paddr_2_pte(paddr_t paddr) {
   return ((paddr >> 12) << 10) | PTE_V;
 }
 
+inline uint64_t extract_rsw_pte_bits(uint64_t pte) { return (pte >> 8) & 0b11; }
+
+inline uint64_t generate_rsw_pte_bits(uint64_t flags) { return (flags << 8); }
+
 paddr_t alloc_zeroed_page() {
   if (free_page_list == NULL) {
     // TODO: should we panic or return NULL here?
@@ -67,13 +71,13 @@ paddr_t init_paging(void) {
   }
   // map trampoline page:
   map_page((uint64_t *)root_table, TRAMPOLINE, (paddr_t)__trampoline,
-           PTE_R | PTE_X);
+           PTE_R | PTE_X, 0x0);
 
   for (paddr_t i = (paddr_t)__kernel_base; i < (paddr_t)__free_ram_end;
        i += PAGE_SIZE) {
     // TODO: different sections of memory should be mapped with different
     // permission bits
-    map_page((uint64_t *)root_table, i, i, PTE_R | PTE_W | PTE_X);
+    map_page((uint64_t *)root_table, i, i, PTE_R | PTE_W | PTE_X, 0x0);
   }
 
   kernel_pagetable_root = root_table;
@@ -103,7 +107,7 @@ paddr_t u_init_pagetable() {
 // The difference between this and `u_alloc_pages` is flags isn't OR'd with
 // PTE_U
 vaddr_t alloc_pages(uint64_t *root_table, vaddr_t base_address, size_t n_pages,
-                    size_t flags) {
+                    uint64_t flags, uint64_t software_flags) {
   if (!is_aligned(base_address, PAGE_SIZE)) {
     return 0;
   }
@@ -113,7 +117,8 @@ vaddr_t alloc_pages(uint64_t *root_table, vaddr_t base_address, size_t n_pages,
     if (!new_page) {
       panic("Out of memory! Tried to allocate a new page but failed!");
     }
-    map_page(root_table, (i * PAGE_SIZE) + base_address, new_page, flags);
+    map_page(root_table, (i * PAGE_SIZE) + base_address, new_page, flags,
+             software_flags);
   }
 
   return base_address;
@@ -126,9 +131,10 @@ vaddr_t alloc_pages(uint64_t *root_table, vaddr_t base_address, size_t n_pages,
 // NOTE: `base_address` must be aligned to the page size and flags is already
 // OR'd with PTE_U
 inline vaddr_t u_alloc_pages(uint64_t *root_table, vaddr_t base_address,
-                             size_t n_pages, size_t flags) {
+                             size_t n_pages, uint64_t flags) {
   // inline function since its just a fancy caller
-  return alloc_pages(root_table, base_address, n_pages, flags | PTE_U);
+  return alloc_pages(root_table, base_address, n_pages, flags | PTE_U,
+                     PTE_RSW_USER_OWNED);
 }
 
 paddr_t walk(uint64_t *root_table, vaddr_t vaddr) {
@@ -215,23 +221,27 @@ void unmap_page(uint64_t *root_table, vaddr_t vaddr) {
 }
 
 // internal page table cleanup
-void __internal_free_table(uint64_t *table, size_t level) {
+void __internal_free_table(uint64_t *table, size_t level, bool user) {
   for (size_t i = 0; i < PAGE_SIZE / sizeof(uint64_t); ++i) {
     uint64_t pte = table[i];
     if (!(pte & PTE_V))
       continue;
     if (level == 0) {
-      free_page(pte_2_addr(pte));
+      // only free actual user owned pages
+      if (user && extract_rsw_pte_bits(pte) & PTE_RSW_USER_OWNED) {
+        free_page(pte_2_addr(pte));
+      }
     } else {
-      __internal_free_table(pte_2_addr(pte), level - 1);
+      __internal_free_table(pte_2_addr(pte), level - 1, user);
     }
     table[i] = 0;
   }
   free_page(table);
 }
 
+// frees all memory inside a user's owned virtual memory space
 void u_free_pagetable(uint64_t *root_table) {
-  __internal_free_table(root_table, 2);
+  __internal_free_table(root_table, 2, true);
 }
 
 // sv39 page mapping function.
@@ -243,7 +253,7 @@ void u_free_pagetable(uint64_t *root_table) {
 //
 // NOTE: requires vaddr and paddr to be aligned to PAGE_SIZE
 void map_page(uint64_t *root_table, vaddr_t vaddr, paddr_t paddr,
-              uint64_t flags) {
+              uint64_t flags, uint64_t software_flags) {
 
   if (!(is_aligned(vaddr, PAGE_SIZE) && is_aligned(paddr, PAGE_SIZE))) {
     panic("Tried to map an unaligned page!");
@@ -273,5 +283,6 @@ void map_page(uint64_t *root_table, vaddr_t vaddr, paddr_t paddr,
   if (table[page_number] & PTE_V) {
     panic("Tried to map the same physical address to two virtual addresses!");
   }
-  table[page_number] = paddr_2_pte(paddr) | flags;
+  table[page_number] =
+      paddr_2_pte(paddr) | flags | generate_rsw_pte_bits(software_flags);
 }

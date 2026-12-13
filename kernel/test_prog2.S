@@ -9,6 +9,11 @@ loop:
 # yield syscall
   li a7, 1
   ecall
+
   addi s0, s0, 1
   li t0, 10
   bne s0, t0, loop
+
+# Exit syscall
+  li a7, 2
+  ecall

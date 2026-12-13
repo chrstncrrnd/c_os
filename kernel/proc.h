@@ -43,6 +43,7 @@ int create_process(void);
 void yield(void);
 void init_pcb(void);
 void start_process(int pid);
+void cleanup_proc_mem(struct proc *proc);
 
 extern struct proc procs[PROCS_MAX];
 extern struct proc *current_proc;

@@ -26,16 +26,21 @@ static inline uint64_t pagetable_root_2_satp(uint64_t page_table_root) {
 paddr_t init_paging(void);
 
 paddr_t alloc_zeroed_page();
+vaddr_t alloc_pages(uint64_t *root_table, vaddr_t base_address, size_t n_pages,
+                    uint64_t flags, uint64_t software_flags);
+
 void map_page(uint64_t *root_table, vaddr_t vaddr, paddr_t paddr,
-              uint64_t flags);
+              uint64_t flags, uint64_t software_flags);
 
 void unmap_page(uint64_t *root_table, vaddr_t vaddr);
 
 paddr_t walk(uint64_t *root_table, vaddr_t vaddr);
+
 paddr_t u_init_pagetable();
 vaddr_t u_alloc_pages(uint64_t *root_table, vaddr_t base_address,
-                      size_t n_pages, size_t flags);
-vaddr_t alloc_pages(uint64_t *root_table, vaddr_t base_address, size_t n_pages,
-                    size_t flags);
+                      size_t n_pages, uint64_t flags);
+
+void u_free_pagetable(uint64_t *root_table);
+
 // kernel root table pointer
 extern paddr_t kernel_pagetable_root;

@@ -15,3 +15,6 @@
 // memory layout (credit to xv6 :) )
 #define TRAMPOLINE (MAX_VADDR - PAGE_SIZE)
 #define TRAP_FRAME (TRAMPOLINE - PAGE_SIZE)
+
+// Flag to indicate a page is user owned
+#define PTE_RSW_USER_OWNED 1
